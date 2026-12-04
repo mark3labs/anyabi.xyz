@@ -1,14 +1,30 @@
 package views
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/mark3labs/anyabi.xyz/components"
+	"github.com/mark3labs/anyabi.xyz/components/badge"
+	"github.com/mark3labs/anyabi.xyz/components/button"
+	"github.com/mark3labs/anyabi.xyz/components/card"
+	"github.com/mark3labs/anyabi.xyz/components/combobox"
+	"github.com/mark3labs/anyabi.xyz/components/field"
+	"github.com/mark3labs/anyabi.xyz/components/icon"
+	"github.com/mark3labs/anyabi.xyz/components/input"
+	"github.com/mark3labs/anyabi.xyz/components/skeleton"
+	"github.com/mark3labs/anyabi.xyz/components/spinner"
+	"github.com/mark3labs/anyabi.xyz/components/toast"
+	"github.com/mark3labs/anyabi.xyz/components/tooltip"
+)
 
-templ Index(chainIDs map[string]int64) {
+const repoURL = "https://github.com/mark3labs/anyabi.xyz"
+
+templ Index(chains []Chain) {
 	<!DOCTYPE html>
-	<html lang="en" class="dark uk-theme-violet">
+	<html lang="en" class="dark">
 		<head>
 			<meta charset="utf-8"/>
 			<link rel="icon" href="/static/favicon.png"/>
-			<meta name="viewport" content="width=device-width"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>AnyABI - The easiest way to fetch an ABI</title>
 			<meta name="twitter:title" content="AnyABI - The easiest way to fetch an ABI"/>
 			<meta name="description" content="Quickly grab the ABI for ANY EVM smart contract on ANY EVM chain."/>
@@ -17,70 +33,229 @@ templ Index(chainIDs map[string]int64) {
 			<meta property="og:image" content="https://anyabi.xyz/static/thumbnail.png"/>
 			<meta name="twitter:card" content="summary_large_image"/>
 			<meta http-equiv="content-security-policy" content=""/>
-			<link rel="stylesheet" href="https://unpkg.com/franken-ui@2.0.0-internal.45/dist/css/core.min.css"/>
-			<link rel="stylesheet" href="https://unpkg.com/franken-ui@2.0.0-internal.45/dist/css/utilities.min.css"/>
-			<script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.0-beta.7/bundles/datastar.js"></script>
-			<script type="module" src="https://unpkg.com/franken-ui@2.0.0-internal.45/dist/js/core.iife.js"></script>
-			<script type="module" src="https://unpkg.com/franken-ui@2.0.0-internal.45/dist/js/icon.iife.js"></script>
+			// Apply the saved theme before the page paints (dark unless the visitor chose light).
+			<script>
+				(function () {
+					var theme = null;
+					try { theme = localStorage.getItem("theme"); } catch (e) {}
+					document.documentElement.classList.toggle("dark", theme !== "light");
+				})();
+			</script>
+			<link rel="stylesheet" href="/static/css/output.css"/>
+			@components.Scripts()
+			<script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"></script>
 		</head>
-		<body class="bg-background text-foreground">
-			<nav class="w-full border-b border-border bg-background">
-				<div class="uk-container">
-					<div class="flex h-14 items-center">
-						<a href="/" class="uk-h4 m-0 mr-4">
-							<img src="/static/logo.png" class="h-10 inline-block mr-2"/>
-							Any ABI
-						</a>
-					</div>
-				</div>
-			</nav>
-			<main class="my-10">
-				<div id="abi-explorer" class="flex items-center justify-center uk-container">
-					<div class="border border-border rounded-lg px-8 py-6 w-full h-auto" data-signals="{address:'', chainId:'1'}">
-						<h3 class="uk-h3 mb-6">ABI Explorer</h3>
-						<div class="flex gap-4">
-							<input
-								type="text"
-								class="uk-input flex-1"
-								placeholder="0x..."
-								data-bind-address
-							/>
-							<uk-select
-								id="chain-select"
-								cls-custom="button: uk-input-fake w-72; dropdown: w-72"
-								searchable
-								reactive
-								value="1"
-								data-on-uk-select:input__case.kebab="$chainId = evt.detail.value"
-							>
-								<select hidden>
-									for name, id := range chainIDs {
-										<option
-											value={ fmt.Sprint(id) }
-											data-keywords={ name }
-										>
-											{ name }
-										</option>
-									}
-								</select>
-							</uk-select>
-							<div class="flex items-center">
-								<button
-									class="uk-btn uk-btn-primary"
-									data-attr-disabled="!$address || !$chainId"
-									data-on-click="@get('/get-abi')"
-									data-indicator-fetching
-									data-show="!$fetching"
-								>
-									Get ABI
-								</button>
-								<div data-uk-spinner data-show="$fetching"></div>
-							</div>
+		<body class="bg-background text-foreground antialiased">
+			@backdrop()
+			<div class="flex min-h-svh flex-col">
+				@siteHeader()
+				<main
+					class="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-16"
+					data-signals="{address: '', chainId: '1'}"
+				>
+					<section class="mx-auto mb-10 max-w-2xl text-center">
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "gap-1.5 bg-background/60 backdrop-blur"}) {
+							<span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+							{ fmt.Sprint(len(chains)) } EVM networks supported
+						}
+						<h1 class="mt-4 bg-linear-to-b from-foreground to-foreground/60 bg-clip-text pb-1 text-3xl font-semibold tracking-tight text-balance text-transparent sm:text-5xl">
+							The easiest way to fetch an ABI
+						</h1>
+						<p class="mt-4 text-base text-pretty text-muted-foreground sm:text-lg">
+							Quickly grab the ABI for any EVM smart contract on any EVM chain.
+						</p>
+					</section>
+					@explorer(chains)
+					<section class="mt-6" aria-live="polite">
+						<div data-show="$fetching" style="display: none">
+							@resultSkeleton()
 						</div>
-						<div id="result"></div>
-					</div>
-				</div>
-			</main>
+						<div data-show="!$fetching">
+							@Start()
+						</div>
+					</section>
+				</main>
+				@siteFooter()
+			</div>
+			@toast.Toaster()
 		</body>
 	</html>
+}
+
+// backdrop is the decorative page background: two soft colour glows over a
+// faint grid that fades out below the hero.
+templ backdrop() {
+	<div class="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
+		<div class="absolute inset-0 bg-grid [mask-image:radial-gradient(ellipse_85%_65%_at_50%_0%,black_15%,transparent_100%)]"></div>
+		<div class="absolute -top-48 left-[38%] h-[38rem] w-[64rem] -translate-x-1/2 bg-[radial-gradient(closest-side,var(--glow-violet),transparent)]"></div>
+		<div class="absolute -top-32 left-[72%] h-[30rem] w-[46rem] -translate-x-1/2 bg-[radial-gradient(closest-side,var(--glow-blue),transparent)]"></div>
+	</div>
+}
+
+templ siteHeader() {
+	<header class="sticky top-0 z-40 border-b bg-background/60 backdrop-blur-md">
+		<div class="mx-auto flex h-14 w-full max-w-4xl items-center justify-between px-4 sm:px-6">
+			<a href="/" class="flex items-center gap-2.5 text-base font-semibold tracking-tight">
+				<img src="/static/logo.png" alt="" class="size-7"/>
+				AnyABI
+			</a>
+			<nav class="flex items-center gap-1" aria-label="Site">
+				@tooltip.Tooltip() {
+					@button.Button(button.Props{
+						Variant: button.VariantGhost,
+						Size:    button.SizeIcon,
+						Href:    repoURL,
+						Target:  "_blank",
+						Attributes: withAttrs(tooltip.Trigger(ctx), templ.Attributes{
+							"aria-label": "View source on GitHub",
+							"rel":        "noreferrer",
+						}),
+					}) {
+						@icon.Github()
+					}
+					@tooltip.Content(tooltip.ContentProps{Side: tooltip.SideBottom}) {
+						View source on GitHub
+					}
+				}
+				@tooltip.Tooltip() {
+					@button.Button(button.Props{
+						Variant: button.VariantGhost,
+						Size:    button.SizeIcon,
+						Attributes: withAttrs(tooltip.Trigger(ctx), templ.Attributes{
+							"aria-label":        "Toggle theme",
+							"data-theme-toggle": true,
+						}),
+					}) {
+						@icon.Sun(icon.Props{Class: "hidden dark:block"})
+						@icon.Moon(icon.Props{Class: "dark:hidden"})
+					}
+					@tooltip.Content(tooltip.ContentProps{Side: tooltip.SideBottom}) {
+						Toggle theme
+					}
+				}
+			</nav>
+		</div>
+	</header>
+	<script>
+		document.addEventListener("click", function (event) {
+			if (!event.target.closest("[data-theme-toggle]")) return;
+			var dark = document.documentElement.classList.toggle("dark");
+			try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
+		});
+	</script>
+}
+
+templ explorer(chains []Chain) {
+	<div class="relative">
+		// A soft halo behind the main card lifts it off the backdrop.
+		<div class="absolute -inset-1 rounded-2xl bg-linear-to-r from-primary/30 via-blue-500/20 to-primary/30 opacity-70 blur-2xl" aria-hidden="true"></div>
+		@explorerCard(chains)
+	</div>
+}
+
+templ explorerCard(chains []Chain) {
+	@card.Card(card.Props{Class: "relative shadow-xl " + surface}) {
+		@card.Header() {
+			@card.Title() {
+				ABI Explorer
+			}
+			@card.Description() {
+				Paste a contract address and choose the network it is deployed on.
+			}
+		}
+		@card.Content() {
+			<form
+				class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_16rem_auto] sm:items-end"
+				data-on:submit="$address && $chainId && @get('/get-abi')"
+				data-indicator:fetching
+			>
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "address"}) {
+						Contract address
+					}
+					@input.Input(input.Props{
+						ID:          "address",
+						Placeholder: "0x...",
+						Class:       "font-mono",
+						Attributes: templ.Attributes{
+							"data-bind:address": true,
+							"autocomplete":      "off",
+							"autocapitalize":    "off",
+							"spellcheck":        "false",
+						},
+					})
+				}
+				// The combobox announces a new selection with a combobox-change event.
+				<div data-on:combobox-change="$chainId = evt.detail.values[0] ?? ''">
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "chain"}) {
+							Network
+						}
+						@combobox.Combobox(combobox.Props{
+							ID:            "chain-select",
+							DefaultValue:  "1",
+							Items:         chainItems(chains),
+							AutoHighlight: true,
+						}) {
+							@combobox.Input(combobox.InputProps{ID: "chain", Placeholder: "Search networks..."})
+							@combobox.Content() {
+								@combobox.Empty() {
+									No networks found.
+								}
+								@combobox.List(combobox.ListProps{Class: "max-h-63"}) {
+									for _, chain := range chains {
+										@combobox.Item(combobox.ItemProps{Value: chain.ID, Label: chain.Name}) {
+											<span class="truncate">{ chain.Name }</span>
+											<span class="ml-auto pl-2 font-mono text-xs text-muted-foreground">{ chain.ID }</span>
+										}
+									}
+								}
+							}
+						}
+					}
+				</div>
+				@button.Button(button.Props{
+					Type: button.TypeSubmit,
+					Attributes: templ.Attributes{
+						"data-attr:disabled": "!$address || !$chainId || $fetching",
+					},
+				}) {
+					<span data-show="$fetching" style="display: none">
+						@spinner.Spinner()
+					</span>
+					<span data-show="!$fetching">
+						@icon.Search()
+					</span>
+					Get ABI
+				}
+			</form>
+		}
+	}
+}
+
+// resultSkeleton stands in for the result card while a lookup is running.
+templ resultSkeleton() {
+	@card.Card(card.Props{Class: surface}) {
+		@card.Header() {
+			@skeleton.Skeleton(skeleton.Props{Class: "h-5 w-40"})
+			@skeleton.Skeleton(skeleton.Props{Class: "h-4 w-72 max-w-full"})
+		}
+		@card.Content(card.ContentProps{Class: "grid gap-2"}) {
+			@skeleton.Skeleton(skeleton.Props{Class: "h-4 w-full"})
+			@skeleton.Skeleton(skeleton.Props{Class: "h-4 w-11/12"})
+			@skeleton.Skeleton(skeleton.Props{Class: "h-4 w-4/5"})
+			@skeleton.Skeleton(skeleton.Props{Class: "h-4 w-2/3"})
+		}
+	}
+}
+
+templ siteFooter() {
+	<footer class="border-t bg-background/60 backdrop-blur-md">
+		<div class="mx-auto flex w-full max-w-4xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
+			<p>AnyABI is open source.</p>
+			<a href={ templ.SafeURL(repoURL) } target="_blank" rel="noreferrer" class="underline-offset-4 hover:text-foreground hover:underline">
+				mark3labs/anyabi.xyz
+			</a>
+		</div>
+	</footer>
 }

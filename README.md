@@ -71,6 +71,7 @@ Quickly grab the ABI for ANY EVM smart contract on ANY EVM chain.
 
 * [![Datastar][datastar-icon]][datastar-url]
 * [![Go][Go.dev]][Go-url]
+* [shadcn-templ](https://shadcn-templ.com/) components with [Tailwind CSS](https://tailwindcss.com/)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -83,8 +84,9 @@ Here's how to setup the project locally, develop an build.
 
 You will need to following installed in order to develop locally.
 
-- [Go](https://go.dev/)
+- [Go](https://go.dev/) 1.27+
 - [Air](https://github.com/cosmtrek/air)
+- [Tailwind CSS standalone CLI](https://tailwindcss.com/blog/standalone-cli) v4.1+ (only needed when changing the UI)
 
 
 ### Installation
@@ -110,6 +112,15 @@ You will need to following installed in order to develop locally.
    ```sh
    task build
    ```
+
+### UI
+
+The UI is built from [shadcn-templ](https://shadcn-templ.com/) components that live in `./components`
+(add more with `go tool shadcn-templ add <component>`). The theme is in `assets/css/globals.css`.
+
+`task build` and `task live` regenerate the stylesheet (`static/css/output.css`) and the component
+script bundle (`static/js/shadcn-templ-*.js`). Both are committed, like the generated `*_templ.go`
+files, so the Docker image builds without Tailwind.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

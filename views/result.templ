@@ -1,65 +1,109 @@
 package views
 
 import (
-	"encoding/json"
-	"html/template"
-	"strings"
+	"github.com/mark3labs/anyabi.xyz/components/badge"
+	"github.com/mark3labs/anyabi.xyz/components/button"
+	"github.com/mark3labs/anyabi.xyz/components/card"
+	"github.com/mark3labs/anyabi.xyz/components/empty"
+	"github.com/mark3labs/anyabi.xyz/components/icon"
+	"github.com/mark3labs/anyabi.xyz/components/scrollarea"
+	"github.com/mark3labs/anyabi.xyz/components/tooltip"
 )
 
-func prettyJSON(v interface{}) string {
-	if v == nil || v == "null" {
-		return "No ABI found"
-	}
-	// Check for empty slice
-	if slice, ok := v.([]map[string]interface{}); ok && len(slice) == 0 {
-		return "No ABI found"
-	}
-	b, _ := json.MarshalIndent(v, "", "    ")
-	// Replace spaces with &nbsp; and newlines with <br>
-	indented := strings.ReplaceAll(string(b), " ", "&nbsp;")
-	indented = strings.ReplaceAll(indented, "\n", "<br>")
-	return indented
-}
+// The three templates below all render the #result element, so the server can
+// swap one for another over SSE.
 
-// Helper function to escape the JSON for JavaScript
-func escapeJSONForJS(v interface{}) template.JS {
-	if v == nil || v == "null" {
-		return "No ABI found"
-	}
-	// Check for empty slice
-	if slice, ok := v.([]map[string]interface{}); ok && len(slice) == 0 {
-		return "No ABI found"
-	}
-	b, _ := json.MarshalIndent(v, "", "    ")
-	// Convert to JS string and escape any problematic characters
-	jsonStr, _ := json.Marshal(string(b))
-	return template.JS(jsonStr)
-}
-
-templ Result(name string, abi []map[string]interface{}) {
-	<div id="result" class="mt-4">
-		if prettyJSON(abi) != "No ABI found" {
-			<div class="flex justify-between items-center mb-4">
-				<h4 class="uk-h4 m-0">{ name }</h4>
-				<button
-					class="uk-btn uk-btn-sm uk-btn-default flex items-center gap-2"
-					data-on-click={ "navigator.clipboard.writeText(" + string(escapeJSONForJS(abi)) + "); UIkit.notification({message: 'Copied to clipboard!', status: 'primary', pos: 'top-right'})" }
-				>
-					<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
-						<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
-					</svg>
-				</button>
-			</div>
-		} else {
-			if name != "" {
-				<h4 class="uk-h4 mb-4">{ name }</h4>
+// Start is shown before the first lookup.
+templ Start() {
+	<div id="result">
+		@empty.Empty(empty.Props{Class: "border border-dashed bg-card/40 backdrop-blur-sm"}) {
+			@empty.Header() {
+				@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+					@icon.Braces()
+				}
+				@empty.Title() {
+					No contract loaded
+				}
+				@empty.Description() {
+					Enter a contract address above and its ABI will show up here.
+				}
 			}
 		}
-		<div class="bg-muted rounded-lg text-sm uk-overflow-auto h-svh">
-			<pre class="p-4">
-				@templ.Raw(prettyJSON(abi))
-			</pre>
-		</div>
+	</div>
+}
+
+// NotFound is shown when no explorer has a verified ABI for the contract.
+templ NotFound(address, chain string) {
+	<div id="result">
+		@empty.Empty(empty.Props{Class: "border border-dashed bg-card/40 backdrop-blur-sm"}) {
+			@empty.Header() {
+				@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+					@icon.SearchX()
+				}
+				@empty.Title() {
+					No ABI found
+				}
+				@empty.Description() {
+					We couldn't find a verified ABI for this contract on { chain }. Check the address and network, or verify the contract on a block explorer first.
+				}
+			}
+			@empty.Content() {
+				<code class="rounded-md bg-muted px-2 py-1 font-mono text-xs break-all">{ address }</code>
+			}
+		}
+	</div>
+}
+
+// Result shows a resolved ABI.
+templ Result(p ResultProps) {
+	<div id="result">
+		@card.Card(card.Props{Class: surface}) {
+			@card.Header() {
+				@card.Title() {
+					if p.Name != "" {
+						{ p.Name }
+					} else {
+						Unnamed contract
+					}
+				}
+				@card.Description(card.DescriptionProps{Class: "flex flex-wrap items-center gap-x-2 gap-y-1"}) {
+					<span class="font-mono break-all">{ p.Address }</span>
+					<span class="hidden sm:inline" aria-hidden="true">&middot;</span>
+					<span class="w-full sm:w-auto">{ p.Chain }</span>
+				}
+				@card.Action() {
+					@tooltip.Tooltip() {
+						@button.Button(button.Props{
+							Variant: button.VariantOutline,
+							Size:    button.SizeSm,
+							Attributes: withAttrs(tooltip.Trigger(ctx), templ.Attributes{
+								"data-on:click": "navigator.clipboard.writeText(document.getElementById('abi-json').textContent); window.templ.toast.add({title: 'Copied to clipboard', type: 'success'})",
+							}),
+						}) {
+							@icon.Copy(icon.Props{Attributes: templ.Attributes{"data-icon": "inline-start"}})
+							Copy
+						}
+						@tooltip.Content() {
+							Copy ABI as JSON
+						}
+					}
+				}
+			}
+			@card.Content(card.ContentProps{Class: "grid grid-cols-1 gap-4"}) {
+				if counts := abiCounts(p.ABI); len(counts) > 0 {
+					<div class="flex flex-wrap gap-2">
+						for _, count := range counts {
+							@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+								{ count }
+							}
+						}
+					</div>
+				}
+				@scrollarea.ScrollArea(scrollarea.Props{Class: "h-[32rem] rounded-lg border bg-background/60 inset-shadow-sm"}) {
+					<pre class="w-max min-w-full p-4 font-mono text-xs leading-relaxed"><code id="abi-json">{ abiJSON(p.ABI) }</code></pre>
+					@scrollarea.ScrollBar(scrollarea.ScrollBarProps{Orientation: scrollarea.OrientationHorizontal})
+				}
+			}
+		}
 	</div>
 }

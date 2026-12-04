@@ -1,0 +1,21 @@
+{
+  "scripts": {
+    "dir": "static/js",
+    "path": "/static/js"
+  },
+  "$schema": "https://shadcn-templ.com/schema/components.json",
+  "style": "base-nova",
+  "tailwind": {
+    "css": "assets/css/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "rtl": false,
+  "iconLibrary": "lucide",
+  "menuColor": "default",
+  "menuAccent": "subtle",
+  "aliases": {
+    "components": "github.com/mark3labs/anyabi.xyz/components",
+    "utils": "github.com/mark3labs/anyabi.xyz/utils"
+  }
+}

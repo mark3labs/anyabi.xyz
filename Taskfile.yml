@@ -8,18 +8,30 @@ vars:
 tasks:
   build:templ:
     cmds:
-      - go run github.com/a-h/templ/cmd/templ@latest generate -v
+      - go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate -v
+
+  # Tailwind CSS (needs the Tailwind CSS v4 standalone CLI on your PATH)
+  build:css:
+    cmds:
+      - tailwindcss -i ./assets/css/globals.css -o ./{{.STATIC_DIR}}/css/output.css --minify
+
+  # JavaScript bundle of the shadcn-templ components in ./components
+  build:scripts:
+    cmds:
+      - go tool shadcn-templ bundle
 
   build:
     cmds:
       - go build -o bin/anyabi .
     deps:
       - build:templ
+      - build:css
+      - build:scripts
 
   # The `live:` tasks below are used together for "dev" builds, and will hot-reload your entire project when there are code changes
   live:templ:
     cmds:
-      - go run github.com/a-h/templ/cmd/templ@v0.3.819 generate --watch --proxy="http://localhost:8090" --open-browser=false -v
+      - go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate --watch --proxy="http://localhost:8090" --open-browser=false -v
 
   live:server:
     cmds:
@@ -33,11 +45,19 @@ tasks:
         --build.stop_on_error "false" \
         --misc.clean_on_exit true
 
+  live:css:
+    cmds:
+      - tailwindcss -i ./assets/css/globals.css -o ./{{.STATIC_DIR}}/css/output.css --watch
+
+  live:scripts:
+    cmds:
+      - go tool shadcn-templ bundle --watch
+
   live:reload:
     cmds:
       - |
         go run github.com/air-verse/air@v1.52.3 \
-        --build.cmd "go run github.com/a-h/templ/cmd/templ@v0.3.819 generate --notify-proxy" \
+        --build.cmd "go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate --notify-proxy" \
         --build.bin "true" \
         --build.delay "100" \
         --build.exclude_dir "" \
@@ -47,6 +67,8 @@ tasks:
   live:
     deps:
       - live:templ
+      - live:css
+      - live:scripts
       - live:reload
       - live:server
 

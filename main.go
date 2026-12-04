@@ -17,6 +17,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -33,7 +34,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/plugins/migratecmd"
-	datastar "github.com/starfederation/datastar/sdk/go"
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 type GetABISignals struct {
@@ -81,21 +82,13 @@ type EtherscanResponseNonStandard struct {
 	} `json:"result"`
 }
 
+// SourcifyResponse is the subset of the Sourcify API v2 contract lookup
+// (GET /v2/contract/{chainId}/{address}?fields=abi,compilation.name) we use.
 type SourcifyResponse struct {
-	Compiler struct {
-		Version string `json:"version"`
-	} `json:"compiler"`
-	Language string `json:"language"`
-	Output   struct {
-		Abi     []map[string]interface{} `json:"abi"`
-		Devdoc  struct{}                 `json:"devdoc"`
-		Userdoc struct{}                 `json:"userdoc"`
-	} `json:"output"`
-	Settings struct {
-		CompilationTarget map[string]string `json:"compilationTarget"`
-	} `json:"settings"`
-	Sources struct{} `json:"sources"`
-	Version int      `json:"version"`
+	Abi         []map[string]interface{} `json:"abi"`
+	Compilation struct {
+		Name string `json:"name"`
+	} `json:"compilation"`
 }
 
 func main() {
@@ -120,18 +113,27 @@ func main() {
 		Dir: "migrations",
 	})
 
+	// Networks offered in the UI, sorted by name, and their names by chain id
+	chains := views.Chains(ChainIDs)
+	chainNames := make(map[string]string, len(chains))
+	for _, chain := range chains {
+		chainNames[chain.ID] = chain.Name
+	}
+
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 
+		// The page lists every network and the static assets are plain text,
+		// so compress them (the page shrinks from ~500 KB to ~20 KB).
 		e.Router.GET(
 			"/",
 			func(c *core.RequestEvent) error {
-				return Render(c, http.StatusOK, views.Index(ChainIDs))
+				return Render(c, http.StatusOK, views.Index(chains))
 			},
-		)
+		).Bind(apis.Gzip())
 		e.Router.GET(
 			"/static/{path...}",
 			apis.Static(os.DirFS("./static"), false),
-		)
+		).Bind(apis.Gzip())
 
 		e.Router.GET("/get-abi", func(c *core.RequestEvent) error {
 			// Set a longer timeout for the context
@@ -145,18 +147,36 @@ func main() {
 
 			var store GetABISignals
 			if err := datastar.ReadSignals(c.Request, &store); err != nil {
-				sse.ExecuteScript("console.error('Error reading signals:', " + err.Error() + ")")
+				log.Println("Error reading signals:", err)
+				sse.ConsoleError(errors.New("error reading signals"))
 				return nil
+			}
+
+			// ReadSignals no longer fails when the request carries no signals,
+			// so bail out here instead of sending empty lookups to every explorer.
+			if store.Address == "" || store.ChainId == "" {
+				sse.PatchElementTempl(views.Start())
+				return nil
+			}
+
+			chain, ok := chainNames[store.ChainId]
+			if !ok {
+				chain = "chain " + store.ChainId
 			}
 
 			// Get ABI from database using the struct fields
 			name, abi, err := getABI(app, store.ChainId, store.Address)
 			if err != nil {
-				sse.MergeFragmentTempl(views.Result("", nil))
+				sse.PatchElementTempl(views.NotFound(store.Address, chain))
 				return nil
 			}
 
-			sse.MergeFragmentTempl(views.Result(name, abi))
+			sse.PatchElementTempl(views.Result(views.ResultProps{
+				Name:    name,
+				Address: store.Address,
+				Chain:   chain,
+				ABI:     abi,
+			}))
 			return nil
 		})
 
@@ -173,7 +193,8 @@ func main() {
 				return e.NotFoundError("ABI not found", nil)
 			}
 			abi = normalizeAbi(abi)
-			return e.JSON(
+			return writeJSON(
+				e,
 				http.StatusOK,
 				map[string]interface{}{"name": name, "abi": abi},
 			)
@@ -188,7 +209,7 @@ func main() {
 				return c.NotFoundError("ABI not found", nil)
 			}
 			abi = normalizeAbi(abi)
-			return c.JSON(http.StatusOK, abi)
+			return writeJSON(c, http.StatusOK, abi)
 		})
 
 		// POST ABI decode calldata
@@ -197,7 +218,8 @@ func main() {
 
 			name, abi, err := getABI(app, c.Request.PathValue("chainId"), address)
 			if err != nil {
-				return c.JSON(
+				return writeJSON(
+					c,
 					http.StatusNotFound,
 					map[string]interface{}{"error": err.Error()},
 				)
@@ -258,7 +280,8 @@ func main() {
 				return err
 			}
 
-			return c.JSON(
+			return writeJSON(
+				c,
 				http.StatusOK,
 				map[string]interface{}{
 					"name": name,
@@ -275,6 +298,20 @@ func main() {
 	if err := app.Start(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// writeJSON writes data as a JSON response encoded with encoding/json.
+//
+// Since v0.40 PocketBase's e.JSON() serializes with encoding/json/v2, which
+// emits map keys in random order and fixed-size byte arrays (bytes32, bytes4,
+// uint8[N], ...) as base64 strings. Pre-encoding the payload here keeps the
+// wire format of the API stable: sorted keys and byte arrays as number arrays.
+func writeJSON(e *core.RequestEvent, status int, data any) error {
+	body, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return e.JSON(status, json.RawMessage(body))
 }
 
 // Render renders a templ.Component with the given status code
@@ -345,22 +382,9 @@ func getABI(
 		return cleanName(name), abi, nil
 	}
 
-	// Try to fectch ABI from Sourcify full match
-	log.Println("Fetching ABI from Sourcify (full-match)...")
-	name, abi, _ = getAbiFromSourcify("full", chainId, address)
-	if abi != nil {
-		err := saveABI(app, chainId, address, name, abi)
-		if err != nil {
-			sentry.CaptureException(err)
-			log.Println(err)
-		}
-		log.Println("ABI found on Sourcify")
-		return cleanName(name), abi, nil
-	}
-
-	// Try to fectch ABI from Sourcify partial match
-	log.Println("Fetching ABI from Sourcify (partial-match)...")
-	name, abi, _ = getAbiFromSourcify("partial", chainId, address)
+	// Try to fetch ABI from Sourcify (exact or partial match)
+	log.Println("Fetching ABI from Sourcify...")
+	name, abi, _ = getAbiFromSourcify(chainId, address)
 	if abi != nil {
 		err := saveABI(app, chainId, address, name, abi)
 		if err != nil {
@@ -521,26 +545,27 @@ func getAbiFromRoutescan(
 }
 
 func getAbiFromSourcify(
-	matchType, chainId, address string,
+	chainId, address string,
 ) (string, []map[string]interface{}, error) {
-	if matchType != "full" && matchType != "partial" {
-		return "", nil, fmt.Errorf("invalid type")
-	}
-
-	// Replace <API_KEY> w0xF2ee649caB7a0edEdED7a27821B0aCDF77778aeDith your Etherscan API key
+	// Sourcify API v2 (v1 and the repo.sourcify.dev file paths were removed).
+	// It returns the best available match, exact or partial, in a single call.
 	apiUrl := fmt.Sprintf(
-		"https://repo.sourcify.dev/contracts/%s_match/%s/%s/metadata.json",
-		matchType,
-		chainId,
-		address,
+		"https://sourcify.dev/server/v2/contract/%s/%s?fields=abi,compilation.name",
+		url.PathEscape(chainId),
+		url.PathEscape(address),
 	)
 
-	// Send GET request to Etherscan API
+	// Send GET request to Sourcify API
 	response, err := http.Get(apiUrl)
 	if err != nil {
 		return "", nil, err
 	}
 	defer response.Body.Close()
+
+	// Unverified contracts (and unsupported chains) are reported as non-200
+	if response.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("sourcify: unexpected status %d", response.StatusCode)
+	}
 
 	// Read response body
 	responseBody, err := io.ReadAll(response.Body)
@@ -548,20 +573,13 @@ func getAbiFromSourcify(
 		return "", nil, err
 	}
 
-	// Unmarshal response body JSON into interface{} type
 	var result SourcifyResponse
 	err = json.Unmarshal(responseBody, &result)
 	if err != nil {
 		return "", nil, err
 	}
 
-	var contractName string
-	for _, contract := range result.Settings.CompilationTarget {
-		contractName = contract
-		break
-	}
-
-	return contractName, result.Output.Abi, nil
+	return result.Compilation.Name, result.Abi, nil
 }
 
 func saveABI(
