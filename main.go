@@ -120,22 +120,41 @@ func main() {
 		chainNames[chain.ID] = chain.Name
 	}
 
+	// Client IPs that are refused, kept current as the list changes
+	var bans banList
+	bans.watch(app)
+
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		// Rate limits and the ban list (see protect.go). A failure here is
+		// reported, but doesn't keep the site from starting.
+		if err := applyProtectionSettings(app); err != nil {
+			log.Println("Error applying rate limit settings:", err)
+			sentry.CaptureException(err)
+		}
+		if err := bans.reload(app); err != nil {
+			log.Println("Error loading banned IPs:", err)
+			sentry.CaptureException(err)
+		}
+
+		// The site's own routes refuse banned IPs. PocketBase's dashboard and
+		// API stay reachable, so a ban made by mistake can always be removed.
+		site := e.Router.Group("")
+		site.BindFunc(bans.block)
 
 		// The page lists every network and the static assets are plain text,
 		// so compress them (the page shrinks from ~500 KB to ~20 KB).
-		e.Router.GET(
+		site.GET(
 			"/",
 			func(c *core.RequestEvent) error {
 				return Render(c, http.StatusOK, views.Index(chains))
 			},
 		).Bind(apis.Gzip())
-		e.Router.GET(
+		site.GET(
 			"/static/{path...}",
 			apis.Static(os.DirFS("./static"), false),
 		).Bind(apis.Gzip())
 
-		e.Router.GET("/get-abi", func(c *core.RequestEvent) error {
+		site.GET("/get-abi", func(c *core.RequestEvent) error {
 			// Set a longer timeout for the context
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 			defer cancel()
@@ -181,7 +200,7 @@ func main() {
 		})
 
 		// GET ABI
-		e.Router.GET("/api/get-abi/{chainId}/{address}", func(e *core.RequestEvent) error {
+		site.GET("/api/get-abi/{chainId}/{address}", func(e *core.RequestEvent) error {
 			userIp := e.RealIP()
 			log.Println("User IP: ", userIp)
 			address := common.HexToAddress(e.Request.PathValue("address")).String()
@@ -201,7 +220,7 @@ func main() {
 		})
 
 		// GET ABI .json
-		e.Router.GET("/api/get-abi/{chainId}/{address}/abi.json", func(c *core.RequestEvent) error {
+		site.GET("/api/get-abi/{chainId}/{address}/abi.json", func(c *core.RequestEvent) error {
 			address := common.HexToAddress(c.Request.PathValue("address")).String()
 
 			_, abi, err := getABI(app, c.Request.PathValue("chainId"), address)
@@ -213,7 +232,7 @@ func main() {
 		})
 
 		// POST ABI decode calldata
-		e.Router.POST("/api/get-abi/{chainId}/{address}/decode", func(c *core.RequestEvent) error {
+		site.POST("/api/get-abi/{chainId}/{address}/decode", func(c *core.RequestEvent) error {
 			address := common.HexToAddress(c.Request.PathValue("address")).String()
 
 			name, abi, err := getABI(app, c.Request.PathValue("chainId"), address)

@@ -147,7 +147,7 @@ func Index(chains []Chain) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<script>\n\t\t\t\tdocument.addEventListener(\"datastar-fetch\", function (event) {\n\t\t\t\t\tif (event.detail.type !== \"error\") return;\n\t\t\t\t\tvar refusals = {\n\t\t\t\t\t\t\"429\": { title: \"Too many requests\", description: \"Wait a few seconds and try again.\" },\n\t\t\t\t\t\t\"403\": { title: \"Access blocked\", description: \"Lookups from your IP address are blocked.\" },\n\t\t\t\t\t};\n\t\t\t\t\tvar refusal = refusals[event.detail.argsRaw && event.detail.argsRaw.status];\n\t\t\t\t\tif (refusal) window.templ.toast.add({ title: refusal.title, description: refusal.description, type: \"error\" });\n\t\t\t\t});\n\t\t\t</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -669,7 +669,7 @@ func explorerCard(chains []Chain) templ.Component {
 										var templ_7745c5c3_Var28 string
 										templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(chain.Name)
 										if templ_7745c5c3_Err != nil {
-											return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 208, Col: 46}
+											return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 220, Col: 46}
 										}
 										_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 										if templ_7745c5c3_Err != nil {
@@ -682,7 +682,7 @@ func explorerCard(chains []Chain) templ.Component {
 										var templ_7745c5c3_Var29 string
 										templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.JoinStringErrs(chain.ID)
 										if templ_7745c5c3_Err != nil {
-											return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 209, Col: 88}
+											return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 221, Col: 88}
 										}
 										_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var29))
 										if templ_7745c5c3_Err != nil {
@@ -919,7 +919,7 @@ func siteFooter() templ.Component {
 		var templ_7745c5c3_Var36 string
 		templ_7745c5c3_Var36, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(repoURL)).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 256, Col: 35}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/index.templ`, Line: 268, Col: 35}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var36)
 		if templ_7745c5c3_Err != nil {

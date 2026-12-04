@@ -78,6 +78,18 @@ templ Index(chains []Chain) {
 				@siteFooter()
 			</div>
 			@toast.Toaster()
+			// Say why when a lookup is refused, instead of leaving the page unchanged.
+			<script>
+				document.addEventListener("datastar-fetch", function (event) {
+					if (event.detail.type !== "error") return;
+					var refusals = {
+						"429": { title: "Too many requests", description: "Wait a few seconds and try again." },
+						"403": { title: "Access blocked", description: "Lookups from your IP address are blocked." },
+					};
+					var refusal = refusals[event.detail.argsRaw && event.detail.argsRaw.status];
+					if (refusal) window.templ.toast.add({ title: refusal.title, description: refusal.description, type: "error" });
+				});
+			</script>
 		</body>
 	</html>
 }

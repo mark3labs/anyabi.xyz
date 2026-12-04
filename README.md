@@ -122,6 +122,26 @@ The UI is built from [shadcn-templ](https://shadcn-templ.com/) components that l
 script bundle (`static/js/shadcn-templ-*.js`). Both are committed, like the generated `*_templ.go`
 files, so the Docker image builds without Tailwind.
 
+### Rate limits and IP bans
+
+Lookups are rate limited per client IP by PocketBase's built-in rate limiter:
+
+| Route | Default limit |
+|---|---|
+| `/get-abi` (lookups from the web UI) | 20 requests per 10 seconds |
+| `/api/...` (the JSON API) | 300 requests per 10 seconds |
+
+On start the app turns the limiter on and adds these rules if they are missing. Rules that already exist are kept, so
+change a limit in the PocketBase dashboard (Settings → Application → Rate limiting). A limited request gets a `429`.
+
+To block a client, add its IP address to the `bannedIPs` collection in the dashboard. The ban takes effect immediately
+and covers the site and its API; the dashboard stays reachable, so a ban made by mistake can be removed. A blocked
+request gets a `403`.
+
+The client IP is read from Cloudflare's `CF-Connecting-IP` header (`clientIPHeader` in `protect.go`). A client that
+reaches the server without going through Cloudflare can set that header itself, so the origin should only accept
+traffic from Cloudflare.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- ROADMAP -->
